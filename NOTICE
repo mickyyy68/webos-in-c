@@ -1,0 +1,16 @@
+Third-Party Notices
+===================
+
+1. Jost Fonts (`native/assets/fonts/jost-*.ttf`)
+   Licensed under the SIL Open Font License, Version 1.1 (not MIT).
+   See `native/assets/fonts/OFL.txt` for the full license text.
+
+2. Streaming Service & Hardware Marks (`native/assets/icons/*.png`)
+   Brand names, app icons, and service marks (Prime Video, Netflix, Disney+,
+   YouTube, Mediaset Infinity, RaiPlay, Spotify, LG, webOS, AirPlay, PS5)
+   are trademarks of their respective owners and are NOT covered by the MIT
+   license. They are included solely as local launcher shortcuts on the user's
+   own device, with no affiliation or endorsement implied.
+
+3. TMDB API
+   This product uses the TMDB API but is not endorsed or certified by TMDB.

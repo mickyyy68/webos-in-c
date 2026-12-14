@@ -1,0 +1,28 @@
+{
+  "id": "com.webosinc.launcher",
+  "version": "1.0.0",
+  "vendor": "webos-in-c",
+  "type": "native",
+  "main": "webosinc",
+  "title": "webOS in C",
+  "appDescription": "Minimal native C11 / SDL2 + OpenGL ES 2.0 launcher for LG webOS",
+  "icon": "assets/icon80.png",
+  "largeIcon": "assets/icon130.png",
+  "extraLargeIcon": "assets/icon192.png",
+  "splashBackground": "assets/splash.png",
+  "bgColor": "#040509",
+  "iconColor": "#141d36",
+  "resolution": "1920x1080",
+  "appCategory": [
+    "home"
+  ],
+  "noSplashOnLaunch": true,
+  "disableBackHistoryAPI": true,
+  "supportQuickStart": true,
+  "enableBackgroundRun": true,
+  "requiredPermissions": [
+    "all",
+    "applications",
+    "org.webosbrew.homechooser.applications"
+  ]
+}

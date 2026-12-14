@@ -1,0 +1,25 @@
+#!/bin/sh
+# Reversible LG ad, ACR, and telemetry domain blocklist (keeps LG Apps Store working).
+# Install to /var/lib/webosbrew/init.d/50-block-lg-ads (chmod +x).
+# Remove that file and reboot to undo completely.
+
+if ! mount | grep -q " /etc/hosts "; then
+    cp /etc/hosts /tmp/hosts
+    mount --bind /tmp/hosts /etc/hosts
+fi
+
+if grep -q "# webos-in-c-adblock" /etc/hosts 2>/dev/null; then
+    exit 0
+fi
+
+cat >> /etc/hosts << "HOSTS"
+
+# webos-in-c-adblock
+0.0.0.0 ad.lgappstv.com lgsmartad.com
+0.0.0.0 eu.ad.lgsmartad.com us.ad.lgsmartad.com kr.ad.lgsmartad.com eic.ad.lgsmartad.com aic.ad.lgsmartad.com
+0.0.0.0 eu.info.lgsmartad.com us.info.lgsmartad.com
+0.0.0.0 rdx2.lgtvsdp.com eu.rdx2.lgtvsdp.com us.rdx2.lgtvsdp.com kr.rdx2.lgtvsdp.com
+0.0.0.0 cdpbeacon.lgtvcommon.com eic.cdpbeacon.lgtvcommon.com aic.cdpbeacon.lgtvcommon.com kic.cdpbeacon.lgtvcommon.com
+0.0.0.0 eic.recommend.lgtvcommon.com aic.recommend.lgtvcommon.com
+0.0.0.0 eic.nudge.lgtvcommon.com aic.nudge.lgtvcommon.com
+HOSTS

@@ -1,0 +1,128 @@
+#!/bin/sh
+# Reversible RAM, wake & app-switch tuning for rooted LG webOS 25 (tested on 55QNED80T6A, 1.2 GB RAM).
+# Preserves AirPlay; adds 512 MB lz4 zram0, stops unused telemetry/voice daemons, and tunes preloads.
+# Only kills/disables stock LG Home when Home Chooser points to a custom launcher (not com.webos.app.home).
+# Install to /var/lib/webosbrew/init.d/60-optimize-ram (chmod +x).
+# See TV-SETUP.md §5 for full revert steps.
+
+WATCHER_PIDFILE="/tmp/webosinc_wake_watcher.pid"
+HOMECHOOSER_HOME="/var/lib/webosbrew/homechooser/home"
+ZRAM_TARGET_BYTES=536870912
+
+using_custom_home() {
+  if [ -r "$HOMECHOOSER_HOME" ]; then
+    active_home=$(tr -d ' \t\r\n' < "$HOMECHOOSER_HOME" 2>/dev/null || true)
+    [ -n "$active_home" ] && [ "$active_home" != "com.webos.app.home" ]
+    return $?
+  fi
+  return 1
+}
+
+apply_zram() {
+  if [ -d /sys/block/zram0 ] && ! grep -q "/dev/zram0" /proc/swaps 2>/dev/null; then
+    echo 1 > /sys/block/zram0/reset 2>/dev/null || true
+    echo lz4 > /sys/block/zram0/comp_algorithm 2>/dev/null || true
+    echo "$ZRAM_TARGET_BYTES" > /sys/block/zram0/disksize 2>/dev/null || true
+    mkswap /dev/zram0 >/dev/null 2>&1 || true
+    swapon -p 100 /dev/zram0 2>/dev/null || true
+  elif [ -d /sys/block/zram0 ] && [ ! -e /dev/zram1 ] && [ -r /sys/class/zram-control/hot_add ]; then
+    cur_sz=$(cat /sys/block/zram0/disksize 2>/dev/null || echo 0)
+    if [ "$cur_sz" -lt "$ZRAM_TARGET_BYTES" ]; then
+      dev_id=$(cat /sys/class/zram-control/hot_add 2>/dev/null || true)
+      if [ -n "$dev_id" ] && [ -d "/sys/block/zram${dev_id}" ]; then
+        echo lz4 > "/sys/block/zram${dev_id}/comp_algorithm" 2>/dev/null || true
+        echo 268435456 > "/sys/block/zram${dev_id}/disksize" 2>/dev/null || true
+        mkswap "/dev/zram${dev_id}" >/dev/null 2>&1 || true
+        swapon -p 100 "/dev/zram${dev_id}" 2>/dev/null || true
+      fi
+    fi
+  fi
+  sysctl -w vm.swappiness=90 vm.page-cluster=0 >/dev/null 2>&1 || true
+}
+
+apply_preloads() {
+  for app in com.webos.app.voice com.webos.app.browser com.webos.app.livemenu com.webos.app.lgchannels; do
+    luna-send -n 1 luna://com.webos.service.preloadmanager/setPreloadPolicy "{\"application\":{\"id\":\"${app}\",\"isEnabled\":false,\"isAllowed\":false}}" >/dev/null 2>&1 || true
+  done
+
+  if using_custom_home; then
+    luna-send -n 1 luna://com.webos.service.preloadmanager/setPreloadPolicy '{"application":{"id":"com.webos.app.home","isEnabled":false,"isAllowed":false}}' >/dev/null 2>&1 || true
+    for pid in $(ps -eo pid,args | grep "flutter-client.*com\.webos\.app\.home" | grep -v grep | awk '{print $1}'); do
+      kill -9 "$pid" 2>/dev/null || true
+    done
+  fi
+
+  luna-send -n 1 luna://com.webos.service.preloadmanager/setPreloadPolicy '{"application":{"id":"youtube.leanback.v4","isEnabled":true,"isAllowed":true,"preloadType":"periodic","preloadMode":"partial","requiredMemory":50,"staticPriority":1}}' >/dev/null 2>&1 || true
+  luna-send -n 1 luna://com.webos.service.preloadmanager/setPreloadPolicy '{"application":{"id":"netflix","isEnabled":true,"isAllowed":true,"preloadType":"periodic","preloadMode":"partial","requiredMemory":50,"staticPriority":2}}' >/dev/null 2>&1 || true
+  luna-send -n 1 luna://com.webos.service.preloadmanager/setPreloadPolicy '{"application":{"id":"amazon","isEnabled":true,"isAllowed":true,"preloadType":"periodic","preloadMode":"partial","requiredMemory":50,"staticPriority":3}}' >/dev/null 2>&1 || true
+
+  for app in com.webos.app.voice com.webos.app.browser; do
+    luna-send -n 1 luna://com.webos.applicationManager/closeByAppId "{\"id\":\"${app}\"}" >/dev/null 2>&1 || true
+  done
+
+  for proc in com.webos.app.voice nlpmanager; do
+    for pid in $(pidof "$proc" 2>/dev/null); do
+      kill "$pid" 2>/dev/null || true
+    done
+  done
+
+  for pid in $(pidof webosinc 2>/dev/null); do
+    renice -n -10 -p "$pid" >/dev/null 2>&1 || true
+  done
+}
+
+stop_bloat_services() {
+  SVCS="nudge.service user-context-manager.service rdxd.service uploadd.service contentminer.service ai-inference-manager.service remotelogger.service service-logger.service voiceinput.service voiceconductor.service"
+  for svc in $SVCS; do
+    systemctl stop --no-block "$svc" 2>/dev/null || true
+  done
+  for svc in $SVCS; do
+    st=$(systemctl is-active "$svc" 2>/dev/null || true)
+    if [ "$st" = "deactivating" ] || [ "$st" = "active" ]; then
+      systemctl kill -s SIGKILL "$svc" 2>/dev/null || true
+    fi
+  done
+  for proc in admanager voiceinput_hidraw; do
+    for pid in $(pidof "$proc" 2>/dev/null); do
+      kill "$pid" 2>/dev/null || true
+    done
+  done
+}
+
+start_wake_watcher() {
+  if [ -f "$WATCHER_PIDFILE" ]; then
+    oldpid=$(cat "$WATCHER_PIDFILE" 2>/dev/null || true)
+    if [ -n "$oldpid" ] && kill -0 "$oldpid" 2>/dev/null; then
+      return 0
+    fi
+  fi
+  nohup /bin/sh -c '
+    echo "$$" > /tmp/webosinc_wake_watcher.pid
+    prev=""
+    luna-send -i luna://com.webos.service.tvpower/power/getPowerState "{\"subscribe\":true}" 2>/dev/null | while IFS= read -r line; do
+      case "$line" in
+        *"Suspend"*|*"Screen Off"*|*"Active Standby"*)
+          prev="Standby"
+          ;;
+        *"\"state\":\"Active\""*|*"\"state\": \"Active\""*)
+          if [ -n "$prev" ] && [ "$prev" != "Active" ]; then
+            (sleep 15; /var/lib/webosbrew/init.d/60-optimize-ram --now) >/dev/null 2>&1 &
+          fi
+          prev="Active"
+          ;;
+      esac
+    done
+    rm -f /tmp/webosinc_wake_watcher.pid
+  ' </dev/null >/dev/null 2>&1 &
+}
+
+apply_zram
+
+if [ "${1:-}" = "--now" ]; then
+  apply_preloads
+  stop_bloat_services
+  start_wake_watcher
+else
+  # During early boot, avoid blocking on Luna services that may still be starting.
+  nohup /bin/sh -c 'sleep 45; /var/lib/webosbrew/init.d/60-optimize-ram --now' </dev/null >/dev/null 2>&1 &
+fi

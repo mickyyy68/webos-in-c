@@ -1,0 +1,9 @@
+{
+  "id": "com.webosinc.launcher.service",
+  "description": "webos-in-c privileged Luna bridge service",
+  "services": [
+    {
+      "name": "com.webosinc.launcher.service"
+    }
+  ]
+}
